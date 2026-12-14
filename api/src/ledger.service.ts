@@ -1,4 +1,4 @@
-﻿import crypto from "crypto";
+import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
 
@@ -168,7 +168,9 @@ export async function postMovements(input: PostMovementsInput) {
 
     const insertedMovements = [];
 
-    for (const leg of sortedLegs) {
+    for (let legIndex = 0; legIndex < sortedLegs.length; legIndex++) {
+      const leg = sortedLegs[legIndex];
+      const legIdempotencyKey = legIndex === 0 ? input.idempotencyKey : `${input.idempotencyKey}#${legIndex}`;
       await client.query(
         `INSERT INTO stock_balances (company_id, item_id, site_id, location_id, grade, qty_base, pieces, weight_kg)
          VALUES ($1, $2, $3, $4, $5, 0, 0, 0)
@@ -257,7 +259,7 @@ export async function postMovements(input: PostMovementsInput) {
             leg.unitCost ?? null,
             input.actorId,
             leg.reversesId ?? null,
-            input.idempotencyKey,
+            legIdempotencyKey,
           ]
         );
 
@@ -481,3 +483,4 @@ export async function reconcileLedger(companyId: string) {
     drifts: res.rows,
   };
 }
+
