@@ -1,4 +1,4 @@
-﻿import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import {
   getBalances,
@@ -18,10 +18,20 @@ export const ledgerRouter = Router();
 
 const uuidSchema = z.string().uuid();
 
+function optionalQueryUuid(raw: unknown, fieldName: string): string | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (typeof raw !== "string" || !uuidSchema.safeParse(raw).success) {
+    throw new LedgerValidationError(`Invalid ${fieldName} UUID query parameter`);
+  }
+  return raw;
+}
+
 function readContext(req: Request) {
   const companyIdHeader = req.header("x-company-id");
   const actorIdHeader = req.header("x-actor-id");
-  const roleHeader = req.header("x-role") ?? "ADMINISTRATOR";
+  // TODO: derive role from authenticated user/JWT once auth middleware is wired up.
+  // Default to lowest-privilege role when header is absent.
+  const roleHeader = req.header("x-role")?.trim() || "SHOWROOM_STAFF";
 
   if (!companyIdHeader || !uuidSchema.safeParse(companyIdHeader).success) {
     throw new LedgerValidationError("Valid x-company-id UUID header is required");
@@ -154,13 +164,15 @@ ledgerRouter.post("/movements/:id/reverse", async (req, res) => {
 ledgerRouter.get("/movements", async (req, res) => {
   try {
     const ctx = readContext(req);
+    const itemId = optionalQueryUuid(req.query.itemId, "itemId");
+    const siteId = optionalQueryUuid(req.query.siteId, "siteId");
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 200) : 50;
 
     const rows = await listMovements({
       companyId: ctx.companyId,
-      itemId: typeof req.query.itemId === "string" ? req.query.itemId : undefined,
-      siteId: typeof req.query.siteId === "string" ? req.query.siteId : undefined,
+      itemId,
+      siteId,
       limit,
     });
 
@@ -173,11 +185,13 @@ ledgerRouter.get("/movements", async (req, res) => {
 ledgerRouter.get("/stock", async (req, res) => {
   try {
     const ctx = readContext(req);
+    const itemId = optionalQueryUuid(req.query.itemId, "itemId");
+    const siteId = optionalQueryUuid(req.query.siteId, "siteId");
     const balances = await getBalances({
       companyId: ctx.companyId,
       role: ctx.role,
-      itemId: typeof req.query.itemId === "string" ? req.query.itemId : undefined,
-      siteId: typeof req.query.siteId === "string" ? req.query.siteId : undefined,
+      itemId,
+      siteId,
     });
 
     return res.status(200).json({ balances });
