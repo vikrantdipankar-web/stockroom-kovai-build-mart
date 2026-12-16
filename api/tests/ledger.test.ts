@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import type { Server } from "node:http";
@@ -330,5 +330,50 @@ describe("Stock Movement Ledger API", () => {
       }),
     });
     assert.equal(missingReasonRes.status, 400);
+  });
+
+  test("defaults missing x-role to SHOWROOM_STAFF and rejects invalid query UUIDs with 400", async () => {
+    const companyId = newCompany();
+    const actorId = crypto.randomUUID();
+    const itemId = crypto.randomUUID();
+    const siteId = crypto.randomUUID();
+    const locationId = crypto.randomUUID();
+
+    // Seed GOOD and SCRAP stock
+    const seedRes = await fetch(`${baseUrl}/movements`, {
+      method: "POST",
+      headers: makeHeaders(companyId, actorId, "ADMINISTRATOR"),
+      body: JSON.stringify({
+        idempotencyKey: `default-role-${crypto.randomUUID()}`,
+        entries: [
+          { itemId, siteId, locationId, grade: "GOOD", qtyBase: "10.000", movementType: "RECEIPT" },
+          { itemId, siteId, locationId, grade: "SCRAP", qtyBase: "4.000", movementType: "RECEIPT" },
+        ],
+      }),
+    });
+    assert.equal(seedRes.status, 201);
+
+    // Omit x-role header -> must default to lowest privilege (SHOWROOM_STAFF, GOOD only)
+    const noRoleStock = await fetch(`${baseUrl}/stock?itemId=${itemId}`, {
+      headers: {
+        "x-company-id": companyId,
+        "x-actor-id": actorId,
+      },
+    });
+    assert.equal(noRoleStock.status, 200);
+    const noRoleBody = await noRoleStock.json();
+    assert.equal(noRoleBody.balances.length, 1);
+    assert.equal(noRoleBody.balances[0].grade, "GOOD");
+
+    // Invalid UUID query params -> must return 400 instead of 500
+    const badMovements = await fetch(`${baseUrl}/movements?itemId=abc`, {
+      headers: makeHeaders(companyId, actorId),
+    });
+    assert.equal(badMovements.status, 400);
+
+    const badStock = await fetch(`${baseUrl}/stock?siteId=not-a-uuid`, {
+      headers: makeHeaders(companyId, actorId),
+    });
+    assert.equal(badStock.status, 400);
   });
 });
