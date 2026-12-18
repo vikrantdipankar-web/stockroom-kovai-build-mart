@@ -6,9 +6,13 @@ export function createApp() {
   const app = express();
   app.use(express.json());
 
-  app.get("/health", (_req, res) => {
+  const healthHandler = (_req: express.Request, res: express.Response) => {
     res.status(200).json({ status: "ok", service: "stockroom-api" });
-  });
+  };
+
+  app.get("/", healthHandler);
+  app.get("/health", healthHandler);
+  app.get("/api/v1/health", healthHandler);
 
   app.use("/api/v1", ledgerRouter);
   app.use("/api/v1", dataLoadRouter);
