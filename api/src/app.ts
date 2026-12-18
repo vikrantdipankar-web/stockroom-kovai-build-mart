@@ -1,5 +1,6 @@
 ﻿import express from "express";
 import { ledgerRouter } from "./ledger.routes";
+import { dataLoadRouter } from "./data-load.routes";
 
 export function createApp() {
   const app = express();
@@ -10,5 +11,6 @@ export function createApp() {
   });
 
   app.use("/api/v1", ledgerRouter);
+  app.use("/api/v1", dataLoadRouter);
   return app;
 }
