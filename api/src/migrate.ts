@@ -34,7 +34,9 @@ export async function runMigrations(): Promise<void> {
         continue;
       }
 
-      const sql = fs.readFileSync(path.join(sqlDir, file), "utf8");
+      const sql = fs
+        .readFileSync(path.join(sqlDir, file), "utf8")
+        .replace(/^\uFEFF/, "");
       await client.query(sql);
       await client.query(
         "INSERT INTO schema_migrations (filename) VALUES ($1)",
