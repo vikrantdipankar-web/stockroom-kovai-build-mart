@@ -1,4 +1,4 @@
-﻿import { Queue, Worker, QueueEvents, type ConnectionOptions } from "bullmq";
+import { Queue, Worker, QueueEvents, type ConnectionOptions } from "bullmq";
 import { processDataLoadRun } from "./data-load.service";
 
 export const DATA_LOAD_QUEUE_NAME = "kbm-data-load";
@@ -12,11 +12,16 @@ export interface DataLoadJobPayload {
 export function getRedisConnectionOptions(): ConnectionOptions {
   const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
   const parsed = new URL(redisUrl);
+  const dbPath = parsed.pathname.replace(/^\/+/, "");
+  const db = dbPath && /^\d+$/.test(dbPath) ? Number(dbPath) : undefined;
+
   return {
     host: parsed.hostname || "localhost",
     port: parsed.port ? Number(parsed.port) : 6379,
-    username: parsed.username || undefined,
-    password: parsed.password || undefined,
+    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    ...(db !== undefined ? { db } : {}),
+    ...(parsed.protocol === "rediss:" ? { tls: {} } : {}),
     maxRetriesPerRequest: null,
   };
 }
