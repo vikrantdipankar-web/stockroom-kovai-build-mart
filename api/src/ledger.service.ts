@@ -109,7 +109,7 @@ function assertFactor(val: string): string {
   return trimmed;
 }
 
-export async function postMovements(input: PostMovementsInput) {
+function validatePostMovementsInput(input: PostMovementsInput) {
   if (!input.entries.length) {
     throw new LedgerValidationError("At least one movement entry is required");
   }
@@ -135,165 +135,177 @@ export async function postMovements(input: PostMovementsInput) {
       throw new LedgerValidationError("reasonCode is required for COUNT_ADJUSTMENT");
     }
   }
+}
 
-  const client: PoolClient = await pool.connect();
-  try {
-    await client.query("BEGIN");
+export async function postMovementsWithClient(client: PoolClient, input: PostMovementsInput) {
+  validatePostMovementsInput(input);
 
-    const existing = await client.query(
-      `SELECT *
-       FROM stock_movements
-       WHERE company_id = $1 AND idempotency_key = $2
-       ORDER BY occurred_at ASC, id ASC`,
-      [input.companyId, input.idempotencyKey]
+  const existing = await client.query(
+    `SELECT *
+     FROM stock_movements
+     WHERE company_id = $1 AND idempotency_key = $2
+     ORDER BY occurred_at ASC, id ASC`,
+    [input.companyId, input.idempotencyKey]
+  );
+
+  if (existing.rows.length > 0) {
+    return {
+      idempotentReplay: true,
+      txnId: existing.rows[0].txn_id,
+      movements: existing.rows,
+    };
+  }
+
+  const txnId = input.txnId ?? crypto.randomUUID();
+
+  // Sort balance keys deterministically to prevent deadlocks across concurrent transactions
+  const sortedLegs = [...input.entries].sort((a, b) => {
+    const ka = `${a.itemId}:${a.siteId}:${a.locationId}:${a.grade}`;
+    const kb = `${b.itemId}:${b.siteId}:${b.locationId}:${b.grade}`;
+    return ka.localeCompare(kb);
+  });
+
+  const insertedMovements = [];
+
+  for (let legIndex = 0; legIndex < sortedLegs.length; legIndex++) {
+    const leg = sortedLegs[legIndex];
+    const legIdempotencyKey =
+      legIndex === 0 ? input.idempotencyKey : `${input.idempotencyKey}#${legIndex}`;
+
+    await client.query(
+      `INSERT INTO stock_balances (company_id, item_id, site_id, location_id, grade, qty_base, pieces, weight_kg)
+       VALUES ($1, $2, $3, $4, $5, 0, 0, 0)
+       ON CONFLICT (company_id, item_id, site_id, location_id, grade) DO NOTHING`,
+      [input.companyId, leg.itemId, leg.siteId, leg.locationId, leg.grade]
     );
 
-    if (existing.rows.length > 0) {
-      await client.query("COMMIT");
-      return {
-        idempotentReplay: true,
-        txnId: existing.rows[0].txn_id,
-        movements: existing.rows,
-      };
+    const qtyDelta = leg.qtyBase.trim();
+    const piecesDelta = leg.pieces === undefined || leg.pieces === null ? "0" : leg.pieces.trim();
+    const weightDelta =
+      leg.weightKg === undefined || leg.weightKg === null ? "0" : leg.weightKg.trim();
+
+    const updatedBalance = await client.query(
+      `UPDATE stock_balances
+       SET qty_base = qty_base + ($6::numeric(14, 3)),
+           pieces = COALESCE(pieces, 0) + ($7::numeric(14, 3)),
+           weight_kg = COALESCE(weight_kg, 0) + ($8::numeric(14, 3)),
+           updated_at = NOW()
+       WHERE company_id = $1
+         AND item_id = $2
+         AND site_id = $3
+         AND location_id = $4
+         AND grade = $5
+         AND (qty_base + ($6::numeric(14, 3))) >= 0
+       RETURNING qty_base`,
+      [
+        input.companyId,
+        leg.itemId,
+        leg.siteId,
+        leg.locationId,
+        leg.grade,
+        qtyDelta,
+        piecesDelta,
+        weightDelta,
+      ]
+    );
+
+    if (updatedBalance.rowCount === 0) {
+      throw new LedgerConflictError(
+        "INSUFFICIENT_STOCK",
+        `Insufficient stock for item ${leg.itemId} at site ${leg.siteId} (${leg.grade})`
+      );
     }
 
-    const txnId = input.txnId ?? crypto.randomUUID();
+    const enteredQty = (leg.enteredQty ?? leg.qtyBase).trim();
+    const enteredUnit = (leg.enteredUnit ?? "BASE").trim();
+    const factorUsed = (leg.factorUsed ?? "1").trim();
 
-    // Sort balance keys deterministically to prevent deadlocks across concurrent transactions
-    const sortedLegs = [...input.entries].sort((a, b) => {
-      const ka = `${a.itemId}:${a.siteId}:${a.locationId}:${a.grade}`;
-      const kb = `${b.itemId}:${b.siteId}:${b.locationId}:${b.grade}`;
-      return ka.localeCompare(kb);
-    });
-
-    const insertedMovements = [];
-
-    for (let legIndex = 0; legIndex < sortedLegs.length; legIndex++) {
-      const leg = sortedLegs[legIndex];
-      const legIdempotencyKey = legIndex === 0 ? input.idempotencyKey : `${input.idempotencyKey}#${legIndex}`;
-      await client.query(
-        `INSERT INTO stock_balances (company_id, item_id, site_id, location_id, grade, qty_base, pieces, weight_kg)
-         VALUES ($1, $2, $3, $4, $5, 0, 0, 0)
-         ON CONFLICT (company_id, item_id, site_id, location_id, grade) DO NOTHING`,
-        [input.companyId, leg.itemId, leg.siteId, leg.locationId, leg.grade]
-      );
-
-      const qtyDelta = leg.qtyBase.trim();
-      const piecesDelta = leg.pieces === undefined || leg.pieces === null ? "0" : leg.pieces.trim();
-      const weightDelta = leg.weightKg === undefined || leg.weightKg === null ? "0" : leg.weightKg.trim();
-
-      const updatedBalance = await client.query(
-        `UPDATE stock_balances
-         SET qty_base = qty_base + ($6::numeric(14, 3)),
-             pieces = COALESCE(pieces, 0) + ($7::numeric(14, 3)),
-             weight_kg = COALESCE(weight_kg, 0) + ($8::numeric(14, 3)),
-             updated_at = NOW()
-         WHERE company_id = $1
-           AND item_id = $2
-           AND site_id = $3
-           AND location_id = $4
-           AND grade = $5
-           AND (qty_base + ($6::numeric(14, 3))) >= 0
-         RETURNING qty_base`,
+    try {
+      const inserted = await client.query(
+        `INSERT INTO stock_movements (
+           company_id, txn_id, item_id, site_id, location_id, grade,
+           qty_base, pieces, weight_kg,
+           entered_qty, entered_unit, factor_used,
+           movement_type, reason_code, note,
+           ref_type, ref_id, ref_no, unit_cost,
+           actor_id, reverses_id, idempotency_key
+         )
+         VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7::numeric(14, 3), $8::numeric(14, 3), $9::numeric(14, 3),
+           $10::numeric(14, 3), $11, $12::numeric(18, 8),
+           $13, $14, $15,
+           $16, $17, $18, $19::numeric(14, 4),
+           $20, $21, $22
+         )
+         RETURNING *`,
         [
           input.companyId,
+          txnId,
           leg.itemId,
           leg.siteId,
           leg.locationId,
           leg.grade,
           qtyDelta,
-          piecesDelta,
-          weightDelta,
+          leg.pieces ?? null,
+          leg.weightKg ?? null,
+          enteredQty,
+          enteredUnit,
+          factorUsed,
+          leg.movementType,
+          leg.reasonCode ?? null,
+          leg.note ?? null,
+          leg.refType ?? null,
+          leg.refId ?? null,
+          leg.refNo ?? null,
+          leg.unitCost ?? null,
+          input.actorId,
+          leg.reversesId ?? null,
+          legIdempotencyKey,
         ]
       );
 
-      if (updatedBalance.rowCount === 0) {
+      const movement = inserted.rows[0];
+      await client.query(
+        `UPDATE stock_balances
+         SET last_movement_id = $6
+         WHERE company_id = $1
+           AND item_id = $2
+           AND site_id = $3
+           AND location_id = $4
+           AND grade = $5`,
+        [input.companyId, leg.itemId, leg.siteId, leg.locationId, leg.grade, movement.id]
+      );
+
+      insertedMovements.push(movement);
+    } catch (err: unknown) {
+      const pgErr = err as { code?: string };
+      if (pgErr.code === "23505") {
         throw new LedgerConflictError(
-          "INSUFFICIENT_STOCK",
-          `Insufficient stock for item ${leg.itemId} at site ${leg.siteId} (${leg.grade})`
+          "DUPLICATE_REVERSAL",
+          "This movement has already been reversed or conflicts with a unique ledger constraint"
         );
       }
-
-      const enteredQty = (leg.enteredQty ?? leg.qtyBase).trim();
-      const enteredUnit = (leg.enteredUnit ?? "BASE").trim();
-      const factorUsed = (leg.factorUsed ?? "1").trim();
-
-      try {
-        const inserted = await client.query(
-          `INSERT INTO stock_movements (
-             company_id, txn_id, item_id, site_id, location_id, grade,
-             qty_base, pieces, weight_kg,
-             entered_qty, entered_unit, factor_used,
-             movement_type, reason_code, note,
-             ref_type, ref_id, ref_no, unit_cost,
-             actor_id, reverses_id, idempotency_key
-           )
-           VALUES (
-             $1, $2, $3, $4, $5, $6,
-             $7::numeric(14, 3), $8::numeric(14, 3), $9::numeric(14, 3),
-             $10::numeric(14, 3), $11, $12::numeric(18, 8),
-             $13, $14, $15,
-             $16, $17, $18, $19::numeric(14, 4),
-             $20, $21, $22
-           )
-           RETURNING *`,
-          [
-            input.companyId,
-            txnId,
-            leg.itemId,
-            leg.siteId,
-            leg.locationId,
-            leg.grade,
-            qtyDelta,
-            leg.pieces ?? null,
-            leg.weightKg ?? null,
-            enteredQty,
-            enteredUnit,
-            factorUsed,
-            leg.movementType,
-            leg.reasonCode ?? null,
-            leg.note ?? null,
-            leg.refType ?? null,
-            leg.refId ?? null,
-            leg.refNo ?? null,
-            leg.unitCost ?? null,
-            input.actorId,
-            leg.reversesId ?? null,
-            legIdempotencyKey,
-          ]
-        );
-
-        const movement = inserted.rows[0];
-        await client.query(
-          `UPDATE stock_balances
-           SET last_movement_id = $6
-           WHERE company_id = $1
-             AND item_id = $2
-             AND site_id = $3
-             AND location_id = $4
-             AND grade = $5`,
-          [input.companyId, leg.itemId, leg.siteId, leg.locationId, leg.grade, movement.id]
-        );
-
-        insertedMovements.push(movement);
-      } catch (err: unknown) {
-        const pgErr = err as { code?: string };
-        if (pgErr.code === "23505") {
-          throw new LedgerConflictError(
-            "DUPLICATE_REVERSAL",
-            "This movement has already been reversed or conflicts with a unique ledger constraint"
-          );
-        }
-        throw err;
-      }
+      throw err;
     }
+  }
 
+  return {
+    idempotentReplay: false,
+    txnId,
+    movements: insertedMovements,
+  };
+}
+
+export async function postMovements(input: PostMovementsInput) {
+  validatePostMovementsInput(input);
+
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await postMovementsWithClient(client, input);
     await client.query("COMMIT");
-    return {
-      idempotentReplay: false,
-      txnId,
-      movements: insertedMovements,
-    };
+    return result;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -483,4 +495,3 @@ export async function reconcileLedger(companyId: string) {
     drifts: res.rows,
   };
 }
-
