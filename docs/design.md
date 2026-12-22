@@ -353,6 +353,10 @@ Whether Purchase may also receive, and whether Showroom Staff may issue at a god
 
 ### 4.3 Receiving, transfers, counts state machines
 
+#### Transfer API workflow in this increment
+
+The allowed path is `DRAFT -> DISPATCHED -> RECEIVED`. Dispatch moves the quantity from the source location into the company's transit stock; receiving moves that same quantity from transit to the destination. The API rejects receiving a draft transfer and rejects any repeat or out-of-order transition. While dispatched, transfer responses include the outstanding in-transit quantity. Short receipts and closing remain outside this increment.
+
 All transitions are server-side, run in one database transaction each, and write an audit trail through the movements and the `*_by`/`*_at` columns. Illegal transitions return a business error and change nothing.
 
 #### Purchase order and receiving **[BRD R14 to R17, R29, Acc 5]**
