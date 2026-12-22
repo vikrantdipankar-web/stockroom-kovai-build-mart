@@ -6,6 +6,14 @@ datasource db {
   provider = "postgresql"
 }
 
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  RECEIVED
+
+  @@map("transfer_status")
+}
+
 model Company {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name      String
@@ -14,6 +22,7 @@ model Company {
   sites        Site[]
   staffRoles   StaffRole[]
   itemVariants ItemVariant[]
+  transfers    Transfer[]
 
   @@map("companies")
 }
@@ -24,8 +33,10 @@ model Site {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  locations Location[]
+  company       Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locations     Location[]
+  transfersFrom Transfer[] @relation("TransferFromSite")
+  transfersTo   Transfer[] @relation("TransferToSite")
 
   @@unique([companyId, id], map: "sites_company_id_id_key")
   @@unique([companyId, name], map: "sites_company_id_name_key")
@@ -39,8 +50,11 @@ model Location {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  site Site @relation(fields: [companyId, siteId], references: [companyId, id], onDelete: Restrict)
+  site                     Site           @relation(fields: [companyId, siteId], references: [companyId, id], onDelete: Restrict)
+  transferSourceLines      TransferLine[] @relation("TransferSourceLocation")
+  transferDestinationLines TransferLine[] @relation("TransferDestinationLocation")
 
+  @@unique([companyId, id], map: "locations_company_id_id_key")
   @@unique([companyId, siteId, name], map: "locations_company_id_site_id_name_key")
   @@map("locations")
 }
@@ -64,8 +78,60 @@ model ItemVariant {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transferLines TransferLine[]
 
+  @@unique([companyId, id], map: "item_variants_company_id_id_key")
   @@unique([companyId, code], map: "item_variants_company_id_code_key")
   @@map("item_variants")
+}
+
+model Transfer {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String         @map("company_id") @db.Uuid
+  transferNo   String         @map("transfer_no")
+  fromSiteId   String         @map("from_site_id") @db.Uuid
+  toSiteId     String         @map("to_site_id") @db.Uuid
+  status       TransferStatus @default(DRAFT)
+  createdBy    String         @map("created_by") @db.Uuid
+  dispatchedBy String?        @map("dispatched_by") @db.Uuid
+  dispatchedAt DateTime?      @map("dispatched_at") @db.Timestamptz(6)
+  receivedBy   String?        @map("received_by") @db.Uuid
+  receivedAt   DateTime?      @map("received_at") @db.Timestamptz(6)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fromSite Site           @relation("TransferFromSite", fields: [companyId, fromSiteId], references: [companyId, id], onDelete: Restrict)
+  toSite   Site           @relation("TransferToSite", fields: [companyId, toSiteId], references: [companyId, id], onDelete: Restrict)
+  lines    TransferLine[]
+
+  @@unique([companyId, id], map: "transfers_company_id_id_key")
+  @@unique([companyId, transferNo], map: "transfers_company_id_transfer_no_key")
+  @@index([companyId, status], map: "transfers_company_id_status_idx")
+  @@map("transfers")
+}
+
+model TransferLine {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId             String   @map("company_id") @db.Uuid
+  transferId            String   @map("transfer_id") @db.Uuid
+  itemId                String   @map("item_id") @db.Uuid
+  sourceLocationId      String   @map("source_location_id") @db.Uuid
+  destinationLocationId String   @map("destination_location_id") @db.Uuid
+  grade                 String   @default("GOOD")
+  qtyBase               Decimal  @map("qty_base") @db.Decimal(14, 3)
+  receivedQtyBase       Decimal  @default(0) @map("received_qty_base") @db.Decimal(14, 3)
+  pieces                Decimal? @db.Decimal(14, 3)
+  weightKg              Decimal? @map("weight_kg") @db.Decimal(14, 3)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  transfer            Transfer    @relation(fields: [companyId, transferId], references: [companyId, id], onDelete: Cascade)
+  item                ItemVariant @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: Restrict)
+  sourceLocation      Location    @relation("TransferSourceLocation", fields: [companyId, sourceLocationId], references: [companyId, id], onDelete: Restrict)
+  destinationLocation Location    @relation("TransferDestinationLocation", fields: [companyId, destinationLocationId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id], map: "transfer_lines_company_id_id_key")
+  @@index([companyId, transferId], map: "transfer_lines_company_id_transfer_id_idx")
+  @@map("transfer_lines")
 }
