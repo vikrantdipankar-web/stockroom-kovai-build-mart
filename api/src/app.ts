@@ -3,6 +3,7 @@ import { ledgerRouter } from "./ledger.routes";
 import { dataLoadRouter } from "./data-load.routes";
 import { purchaseOrderRouter } from "./purchase-order.routes";
 import { transferRouter } from "./transfer.routes";
+import { countRouter } from "./count.routes";
 
 export function createApp() {
   const app = express();
@@ -20,5 +21,6 @@ export function createApp() {
   app.use("/api/v1", dataLoadRouter);
   app.use("/api/v1", purchaseOrderRouter);
   app.use("/api/v1", transferRouter);
+  app.use("/api/v1", countRouter);
   return app;
 }
