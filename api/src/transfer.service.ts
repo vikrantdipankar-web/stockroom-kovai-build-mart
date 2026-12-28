@@ -9,6 +9,7 @@ import {
   STOCK_GRADES,
   type StockGrade,
 } from "./ledger.service";
+import { emitStockUpdatedForMovements } from "./realtime";
 
 export const TRANSFER_STATUSES = ["DRAFT", "DISPATCHED", "RECEIVED"] as const;
 export type TransferStatus = (typeof TRANSFER_STATUSES)[number];
@@ -348,7 +349,7 @@ export async function dispatchTransfer(companyId: string, actorId: string, trans
       ];
     });
 
-    await postMovementsWithClient(client, {
+    const dispatchMovements = await postMovementsWithClient(client, {
       companyId,
       actorId,
       idempotencyKey: `transfer:${transfer.id}:dispatch`,
@@ -363,6 +364,9 @@ export async function dispatchTransfer(companyId: string, actorId: string, trans
     );
     const updated = await fetchTransfer(client, companyId, transfer.id);
     await client.query("COMMIT");
+    if (!dispatchMovements.idempotentReplay && dispatchMovements.movements.length > 0) {
+      await emitStockUpdatedForMovements(companyId, dispatchMovements.movements, client);
+    }
     return updated;
   } catch (error) {
     await client.query("ROLLBACK");
@@ -420,7 +424,7 @@ export async function receiveTransfer(companyId: string, actorId: string, transf
       ];
     });
 
-    await postMovementsWithClient(client, {
+    const receiveMovements = await postMovementsWithClient(client, {
       companyId,
       actorId,
       idempotencyKey: `transfer:${transfer.id}:receive`,
@@ -441,6 +445,9 @@ export async function receiveTransfer(companyId: string, actorId: string, transf
     );
     const updated = await fetchTransfer(client, companyId, transfer.id);
     await client.query("COMMIT");
+    if (!receiveMovements.idempotentReplay && receiveMovements.movements.length > 0) {
+      await emitStockUpdatedForMovements(companyId, receiveMovements.movements, client);
+    }
     return updated;
   } catch (error) {
     await client.query("ROLLBACK");

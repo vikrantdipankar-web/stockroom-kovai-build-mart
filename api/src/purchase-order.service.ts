@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
 import { postMovementsWithClient } from "./ledger.service";
+import { emitStockUpdatedForMovements, type CommittedMovementLike } from "./realtime";
 
 export const PO_STATUSES = ["OPEN", "PARTLY_RECEIVED", "CLOSED", "CANCELLED"] as const;
 export type PoStatus = (typeof PO_STATUSES)[number];
@@ -691,6 +692,7 @@ export async function postReceipt(input: PostReceiptInput) {
     );
     const receiptId = receiptInsert.rows[0].id as string;
     const txnId = crypto.randomUUID();
+    const postedMovements: CommittedMovementLike[] = [];
 
     for (let i = 0; i < normalizedLines.length; i++) {
       const line = normalizedLines[i];
@@ -725,6 +727,7 @@ export async function postReceipt(input: PostReceiptInput) {
       });
 
       const movementId = movementResult.movements[0].id as string;
+      postedMovements.push(...movementResult.movements);
 
       await client.query(
         `INSERT INTO receipt_lines (
@@ -798,6 +801,12 @@ export async function postReceipt(input: PostReceiptInput) {
     const purchaseOrder = await fetchPurchaseOrderWithLines(client, input.companyId, po.id);
 
     await client.query("COMMIT");
+
+    if (postedMovements.length > 0) {
+
+      await emitStockUpdatedForMovements(input.companyId, postedMovements, client);
+
+    }
     return {
       idempotentReplay: false,
       receipt,

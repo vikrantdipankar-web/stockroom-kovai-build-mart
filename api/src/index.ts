@@ -1,14 +1,17 @@
 import "dotenv/config";
+import http from "node:http";
 import { createApp } from "./app";
 import { pool } from "./db";
 import { runMigrations } from "./migrate";
 import { startDataLoadWorker } from "./data-load.worker";
+import { attachRealtimeServer } from "./realtime";
 
 const app = createApp();
 const PORT = Number(process.env.PORT) || 4000;
 
 let worker: ReturnType<typeof startDataLoadWorker> | null = null;
-let server: ReturnType<typeof app.listen> | null = null;
+let server: http.Server | null = null;
+let io: ReturnType<typeof attachRealtimeServer> | null = null;
 
 async function main() {
   try {
@@ -32,12 +35,17 @@ async function main() {
     console.warn("REDIS_URL not set; BullMQ data-load worker not started");
   }
 
-  server = app.listen(PORT, () => {
-    console.log(`API running on http://localhost:${PORT}`);
+  server = http.createServer(app);
+  io = attachRealtimeServer(server);
+  server.listen(PORT, () => {
+    console.log(`API + Socket.io running on http://localhost:${PORT}`);
   });
 }
 
 async function shutdown() {
+  if (io) {
+    io.close();
+  }
   if (server) {
     server.close();
   }

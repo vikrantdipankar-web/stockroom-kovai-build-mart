@@ -1,0 +1,2 @@
+ALTER TABLE stock_balances
+  ADD COLUMN IF NOT EXISTS balance_version BIGINT NOT NULL DEFAULT 0;

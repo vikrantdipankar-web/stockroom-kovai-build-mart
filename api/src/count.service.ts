@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
+import { emitStockUpdatedForMovements, type CommittedMovementLike } from "./realtime";
 import {
   postMovementsWithClient,
   REASON_CODES,
@@ -885,7 +886,7 @@ async function decideCount(input: DecideCountInput, action: "APPROVE" | "REJECT"
       }
     }
 
-    const insertedMovements: unknown[] = [];
+    const insertedMovements: CommittedMovementLike[] = [];
 
     for (let idx = 0; idx < targets.length; idx++) {
       const line = targets[idx];
@@ -1012,6 +1013,9 @@ async function decideCount(input: DecideCountInput, action: "APPROVE" | "REJECT"
     await recomputeCountStatus(client, input.companyId, input.countId);
     const updatedCount = await fetchCountWithLines(client, input, input.countId);
     await client.query("COMMIT");
+    if (insertedMovements.length > 0) {
+      await emitStockUpdatedForMovements(input.companyId, insertedMovements, client);
+    }
     return {
       idempotentReplay: false,
       count: updatedCount,

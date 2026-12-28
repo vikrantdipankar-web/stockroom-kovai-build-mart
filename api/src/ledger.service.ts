@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import type { PoolClient } from "pg";
 import { pool } from "./db";
+import { emitStockUpdatedForMovements } from "./realtime";
 
 export const MOVEMENT_TYPES = [
   "OPENING",
@@ -189,6 +190,7 @@ export async function postMovementsWithClient(client: PoolClient, input: PostMov
        SET qty_base = qty_base + ($6::numeric(14, 3)),
            pieces = COALESCE(pieces, 0) + ($7::numeric(14, 3)),
            weight_kg = COALESCE(weight_kg, 0) + ($8::numeric(14, 3)),
+           balance_version = COALESCE(balance_version, 0) + 1,
            updated_at = NOW()
        WHERE company_id = $1
          AND item_id = $2
@@ -305,6 +307,9 @@ export async function postMovements(input: PostMovementsInput) {
     await client.query("BEGIN");
     const result = await postMovementsWithClient(client, input);
     await client.query("COMMIT");
+    if (!result.idempotentReplay && result.movements.length > 0) {
+      await emitStockUpdatedForMovements(input.companyId, result.movements, client);
+    }
     return result;
   } catch (err) {
     await client.query("ROLLBACK");
@@ -401,6 +406,7 @@ export async function getBalances(params: {
             qty_base::text AS qty_base,
             pieces::text AS pieces,
             weight_kg::text AS weight_kg,
+            COALESCE(balance_version, 0)::int AS balance_version,
             last_movement_id,
             updated_at
      FROM stock_balances
