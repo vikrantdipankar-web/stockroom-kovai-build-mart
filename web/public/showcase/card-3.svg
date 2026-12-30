@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840">
+  <rect width="1280" height="840" rx="28" fill="#0d1626"/>
+  <rect x="28" y="28" width="1224" height="784" rx="20" fill="#0b1220" stroke="#1e2a3f" stroke-width="2"/>
+  <circle cx="80" cy="84" r="7" fill="#2563eb"/>
+  <text x="104" y="92" fill="#9aa8bf" font-family="monospace" font-size="22" letter-spacing="2">STOCKROOM / IMMUTABLE LEDGER &amp; DATA LOAD</text>
+  <line x1="64" y1="136" x2="1216" y2="136" stroke="#1e2a3f" stroke-width="2"/>
+  <text x="64" y="210" fill="#9aa8bf" font-family="sans-serif" font-size="24">Kovai Build Mart SKU catalog imported via BullMQ worker</text>
+  <text x="64" y="330" fill="#f1f5fb" font-family="monospace" font-weight="600" font-size="108">6,512 SKUs</text>
+  <rect x="64" y="388" width="1152" height="110" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="454" fill="#f1f5fb" font-family="monospace" font-size="26">DB TRIGGERS: UPDATE · DELETE · TRUNCATE → BLOCKED</text>
+  <rect x="64" y="528" width="556" height="226" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="582" fill="#9aa8bf" font-family="monospace" font-size="20">BLIND COUNT LIMIT (T12)</text>
+  <text x="96" y="644" fill="#f1f5fb" font-family="sans-serif" font-weight="600" font-size="34">&gt;0.5% Admin Only</text>
+  <text x="96" y="694" fill="#9aa8bf" font-family="sans-serif" font-size="22">No self-approval · expected qty hidden</text>
+  <rect x="660" y="528" width="556" height="226" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="692" y="582" fill="#9aa8bf" font-family="monospace" font-size="20">TRANSFERS &amp; PO RECEIPTS</text>
+  <text x="692" y="644" fill="#2563eb" font-family="sans-serif" font-weight="600" font-size="34">Zero Over-Receipt</text>
+  <text x="692" y="694" fill="#9aa8bf" font-family="sans-serif" font-size="22">Weighbridge capture · __SYSTEM_TRANSIT__</text>
+</svg>

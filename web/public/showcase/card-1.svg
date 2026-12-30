@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840">
+  <rect width="1280" height="840" rx="28" fill="#0d1626"/>
+  <rect x="28" y="28" width="1224" height="784" rx="20" fill="#0b1220" stroke="#1e2a3f" stroke-width="2"/>
+  <circle cx="80" cy="84" r="7" fill="#2563eb"/>
+  <text x="104" y="92" fill="#9aa8bf" font-family="monospace" font-size="22" letter-spacing="2">STOCKROOM / SOCKET.IO REAL-TIME</text>
+  <rect x="970" y="62" width="230" height="42" rx="8" fill="#111b2e" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="1085" y="90" text-anchor="middle" fill="#f1f5fb" font-family="monospace" font-size="20">LIVE SYNC · T5</text>
+  <line x1="64" y1="136" x2="1216" y2="136" stroke="#1e2a3f" stroke-width="2"/>
+  <text x="64" y="210" fill="#9aa8bf" font-family="sans-serif" font-size="24">Cross-tab balance latency (Render staging)</text>
+  <text x="64" y="330" fill="#f1f5fb" font-family="monospace" font-weight="600" font-size="112">403 ms</text>
+  <rect x="64" y="388" width="1152" height="116" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="438" fill="#9aa8bf" font-family="monospace" font-size="21">SUBSCRIPTION ROOM</text>
+  <text x="96" y="476" fill="#f1f5fb" font-family="monospace" font-size="26">company:{companyId}:item:{itemId}</text>
+  <rect x="64" y="534" width="556" height="220" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="588" fill="#9aa8bf" font-family="monospace" font-size="20">SHOWROOM FILTER (T13)</text>
+  <text x="96" y="648" fill="#f1f5fb" font-family="sans-serif" font-weight="600" font-size="34">GOOD grade only</text>
+  <text x="96" y="698" fill="#9aa8bf" font-family="sans-serif" font-size="22">SECONDS &amp; SCRAP stripped server-side</text>
+  <rect x="660" y="534" width="556" height="220" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="692" y="588" fill="#9aa8bf" font-family="monospace" font-size="20">RECONNECT RESYNC (T6)</text>
+  <text x="692" y="648" fill="#2563eb" font-family="monospace" font-weight="600" font-size="44">49 ms</text>
+  <text x="692" y="698" fill="#9aa8bf" font-family="sans-serif" font-size="22">Zero missed versions after drop</text>
+</svg>

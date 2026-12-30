@@ -1,75 +1,95 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { io, type Socket } from "socket.io-client";
 import "./App.css";
+import { ActionButton, type ButtonAsyncState } from "./components/ActionButton";
+import { BlindCountPanel } from "./components/BlindCountPanel";
+import { GlassFanFallback } from "./components/GlassFanFallback";
+import { GridOverlay } from "./components/GridOverlay";
+import { PurchaseOrderPanel } from "./components/PurchaseOrderPanel";
+import { StaggeredHeadline } from "./components/StaggeredHeadline";
+import { TransferPanel } from "./components/TransferPanel";
+import { useScrollShowcase } from "./hooks/useScrollShowcase";
+import {
+  DEFAULT_API_ORIGIN,
+  DEFAULT_COMPANY_ID,
+  DEFAULT_DEST_LOCATION_ID,
+  DEFAULT_DEST_SITE_ID,
+  DEFAULT_ITEM_ID,
+  DEFAULT_LOCATION_ID,
+  DEFAULT_SITE_ID,
+  buildHeaders,
+  formatQty,
+  makeUuid,
+  type BalanceRow,
+  type MoveAction,
+  type RoleOption,
+  type ScopeContext,
+  type StockGrade,
+  type StockUpdatedEvent,
+} from "./types";
 
-type StockGrade = "GOOD" | "SECONDS" | "SCRAP";
-type RoleOption = "YARD_SUPERVISOR" | "SHOWROOM_STAFF" | "SHOWROOM_MANAGER" | "ADMINISTRATOR";
-type MoveAction = "RECEIPT" | "ISSUE" | "OPENING";
+const GlassFanHero = lazy(() => import("./components/GlassFanHero"));
 
-interface BalanceRow {
-  company_id: string;
-  item_id: string;
-  site_id: string;
-  location_id: string;
-  grade: StockGrade;
-  qty_base: string;
-  pieces: string | null;
-  weight_kg: string | null;
-  balance_version: number;
-  last_movement_id: string | null;
-  updated_at: string;
-}
+type WorkspaceTab = "live" | "po" | "transfer" | "count";
 
-interface StockUpdatedEvent {
-  companyId: string;
-  itemId: string;
-  siteId: string;
-  locationId: string;
-  grade: StockGrade;
-  qtyBase: string;
-  pieces: string | null;
-  weightKg: string | null;
-  inTransit: string;
-  balanceVersion: number;
-  lastMovementId: string | null;
-  updatedAt: string;
-  emittedAt: string;
-}
-
-const DEFAULT_API_ORIGIN =
-  (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ||
-  "http://localhost:4000";
-
-// Shared deterministic UUIDs so multiple open browser tabs immediately watch the same item
-const DEFAULT_COMPANY_ID = "11111111-1111-4111-8111-111111111111";
-const DEFAULT_SITE_ID = "22222222-2222-4222-8222-222222222222";
-const DEFAULT_LOCATION_ID = "33333333-3333-4333-8333-333333333333";
-const DEFAULT_ITEM_ID = "44444444-4444-4444-8444-444444444444";
-
-function makeUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
-function formatQty(val: string | number): string {
-  const num = Number(val);
-  return Number.isFinite(num) ? num.toFixed(3) : String(val);
-}
+const PINNED_STEPS = [
+  {
+    code: "01 / IMMUTABLE LEDGER",
+    metric: "50 PARALLEL WRITES · 0 DIFFS",
+    title: "Every bag, bar, and tile accounted for.",
+    desc: "Append-only PostgreSQL movements guarded against UPDATE, DELETE, and TRUNCATE. Stock balances stay locked to SUM(stock_movements) under high concurrency.",
+  },
+  {
+    code: "02 / PO & TRANSIT GUARDS",
+    metric: "HTTP 409 OVER-RECEIPT BLOCK",
+    title: "No over-receipts. No ghost transfers.",
+    desc: "Partial receipts capture weighbridge weights while rejecting quantities above the purchase order. Inter-site transfers hold stock inside __SYSTEM_TRANSIT__ until destination receipt.",
+  },
+  {
+    code: "03 / BLIND COUNTS & ROLES",
+    metric: ">0.5% VARIANCE · ADMIN ONLY",
+    title: "Variance discipline built into the API.",
+    desc: "Counters never see expected stock during a blind count. Variances above 0.5% require an Administrator, and showroom staff only ever receive GOOD grade balances.",
+  },
+] as const;
 
 export default function App() {
   const actorIdRef = useRef<string>(makeUuid());
   const socketRef = useRef<Socket | null>(null);
 
+  const heroRef = useRef<HTMLElement | null>(null);
+  const pinnedRef = useRef<HTMLElement | null>(null);
+  const bgLayerRef = useRef<HTMLDivElement | null>(null);
+  const fgLayerRef = useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+
+  const { activePinStep, isLightTheme } = useScrollShowcase({
+    heroRef,
+    pinnedRef,
+    bgLayerRef,
+    fgLayerRef,
+  });
+
+  const [displayPinStep, setDisplayPinStep] = useState(0);
+  const [heroReady, setHeroReady] = useState(false);
+  const [mount3D, setMount3D] = useState(false);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("live");
+  const [scopeOpen, setScopeOpen] = useState(false);
+
   const [apiOrigin, setApiOrigin] = useState(DEFAULT_API_ORIGIN);
   const [companyId, setCompanyId] = useState(DEFAULT_COMPANY_ID);
   const [siteId, setSiteId] = useState(DEFAULT_SITE_ID);
+  const [destSiteId, setDestSiteId] = useState(DEFAULT_DEST_SITE_ID);
   const [locationId, setLocationId] = useState(DEFAULT_LOCATION_ID);
+  const [destLocationId, setDestLocationId] = useState(DEFAULT_DEST_LOCATION_ID);
   const [itemId, setItemId] = useState(DEFAULT_ITEM_ID);
   const [role, setRole] = useState<RoleOption>("YARD_SUPERVISOR");
 
@@ -82,45 +102,82 @@ export default function App() {
   const [action, setAction] = useState<MoveAction>("RECEIPT");
   const [grade, setGrade] = useState<StockGrade>("GOOD");
   const [qtyInput, setQtyInput] = useState("10");
-  const [posting, setPosting] = useState(false);
+
+  const [postState, setPostState] = useState<ButtonAsyncState>("idle");
+  const [refreshState, setRefreshState] = useState<ButtonAsyncState>("idle");
+  const [reconcileState, setReconcileState] = useState<ButtonAsyncState>("idle");
+
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [reconcileMsg, setReconcileMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    setDisplayPinStep(activePinStep);
+  }, [activePinStep]);
+
+  // Rule 5 & 6: Trigger headline reveal immediately, defer 3D bundle until after text paints
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setHeroReady(true));
+    const timer = window.setTimeout(() => setMount3D(true), 220);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const appendLog = useCallback((entry: string) => {
     const stamp = new Date().toLocaleTimeString();
     setEventLog((prev) => [`[${stamp}] ${entry}`, ...prev].slice(0, 25));
   }, []);
 
-  const headers = useMemo(
+  const scope = useMemo<ScopeContext>(
     () => ({
-      "Content-Type": "application/json",
-      "x-company-id": companyId.trim(),
-      "x-actor-id": actorIdRef.current,
-      "x-role": role,
+      apiOrigin,
+      companyId,
+      actorId: actorIdRef.current,
+      role,
+      siteId,
+      destSiteId,
+      locationId,
+      destLocationId,
+      itemId,
     }),
-    [companyId, role]
+    [apiOrigin, companyId, role, siteId, destSiteId, locationId, destLocationId, itemId]
   );
 
-  const fetchBalances = useCallback(async () => {
-    try {
-      const url = `${apiOrigin.replace(/\/+$/, "")}/api/v1/stock?itemId=${encodeURIComponent(
-        itemId.trim()
-      )}&siteId=${encodeURIComponent(siteId.trim())}`;
-      const res = await fetch(url, { headers });
-      const data = (await res.json()) as {
-        balances?: BalanceRow[];
-        error?: { message?: string };
-      };
-      if (!res.ok) {
-        throw new Error(data.error?.message ?? `HTTP ${res.status}`);
+  const headers = useMemo(() => buildHeaders(scope), [scope]);
+
+  const fetchBalances = useCallback(
+    async (showButtonState = false) => {
+      if (showButtonState) setRefreshState("loading");
+      try {
+        const url = `${apiOrigin.replace(/\/+$/, "")}/api/v1/stock?itemId=${encodeURIComponent(
+          itemId.trim()
+        )}&siteId=${encodeURIComponent(siteId.trim())}`;
+        const res = await fetch(url, { headers });
+        const data = (await res.json()) as {
+          balances?: BalanceRow[];
+          error?: { message?: string };
+        };
+        if (!res.ok) {
+          throw new Error(data.error?.message ?? `HTTP ${res.status}`);
+        }
+        setBalances(data.balances ?? []);
+        if (showButtonState) {
+          setRefreshState("success");
+          window.setTimeout(() => setRefreshState("idle"), 1400);
+        }
+      } catch (err) {
+        appendLog(`Fetch error: ${err instanceof Error ? err.message : String(err)}`);
+        if (showButtonState) {
+          setRefreshState("error");
+          window.setTimeout(() => setRefreshState("idle"), 1800);
+        }
       }
-      setBalances(data.balances ?? []);
-    } catch (err) {
-      appendLog(`Fetch error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [apiOrigin, itemId, siteId, headers, appendLog]);
+    },
+    [apiOrigin, itemId, siteId, headers, appendLog]
+  );
 
   useEffect(() => {
     const cleanOrigin = apiOrigin.replace(/\/+$/, "");
@@ -223,7 +280,7 @@ export default function App() {
     }
 
     const signedQty = action === "ISSUE" ? `-${parsed.toFixed(3)}` : parsed.toFixed(3);
-    setPosting(true);
+    setPostState("loading");
     try {
       const res = await fetch(`${apiOrigin.replace(/\/+$/, "")}/api/v1/movements`, {
         method: "POST",
@@ -249,22 +306,25 @@ export default function App() {
       if (!res.ok) {
         throw new Error(data.error?.message ?? `Request failed with HTTP ${res.status}`);
       }
+      setPostState("success");
       setFeedback({
         kind: "ok",
         text: `Posted ${action} (${signedQty} ${grade}) — txn ${data.txnId?.slice(0, 8)}`,
       });
+      window.setTimeout(() => setPostState("idle"), 1600);
     } catch (err) {
+      setPostState("error");
       setFeedback({
         kind: "err",
         text: err instanceof Error ? err.message : String(err),
       });
-    } finally {
-      setPosting(false);
+      window.setTimeout(() => setPostState("idle"), 2000);
     }
   }
 
   async function handleReconcile() {
     setReconcileMsg(null);
+    setReconcileState("loading");
     try {
       const res = await fetch(`${apiOrigin.replace(/\/+$/, "")}/api/v1/ledger/reconcile`, {
         headers,
@@ -282,211 +342,433 @@ export default function App() {
         (Array.isArray(data.mismatches) ? data.mismatches.length : 0) +
         (Array.isArray(data.differences) ? data.differences.length : 0);
       if (mismatchCount === 0) {
+        setReconcileState("success");
         setReconcileMsg({
           kind: "ok",
           text: "Reconciliation passed: stock_balances equals SUM(stock_movements) with 0 differences.",
         });
       } else {
+        setReconcileState("error");
         setReconcileMsg({
           kind: "err",
           text: `Found ${mismatchCount} reconciliation mismatch(es).`,
         });
       }
+      window.setTimeout(() => setReconcileState("idle"), 1800);
     } catch (err) {
+      setReconcileState("error");
       setReconcileMsg({
         kind: "err",
         text: err instanceof Error ? err.message : String(err),
       });
+      window.setTimeout(() => setReconcileState("idle"), 2000);
     }
   }
 
+  const jumpToWorkspace = () => {
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const currentPin = PINNED_STEPS[displayPinStep] ?? PINNED_STEPS[0];
+
   return (
-    <main className="page">
-      <header className="header">
-        <div>
-          <h1>StockRoom — Live Stock Monitor</h1>
-          <p className="subtitle">
-            Open this page in two browser tabs and post a movement to watch stock update live via
-            Socket.io.
-          </p>
+    <div className="shell" data-theme={isLightTheme ? "light" : "dark"}>
+      <GridOverlay />
+
+      <header className="topbar">
+        <div className="grid-container">
+          <a href="#top" className="topbar__brand">
+            <span className="topbar__dot" aria-hidden="true" />
+            StockRoom
+          </a>
+          <nav className="topbar__nav" aria-label="Primary">
+            <a href="#architecture" className="text-link">
+              Guarantees
+            </a>
+            <a href="#workspace" className="text-link">
+              Live Workspace
+            </a>
+          </nav>
         </div>
-        <span className={`badge ${connected ? "connected" : "disconnected"}`}>
-          <span className="dot" />
-          {connected ? "Socket.io Live" : "Disconnected"}
-        </span>
       </header>
 
-      <section className="grid">
-        <div className="card">
-          <h2>Live Stock on Hand (GOOD)</h2>
-          <div className={`stock-number ${flash ? "flash" : ""}`} data-testid="live-good-qty">
-            {goodTotal}
+      <section id="top" ref={heroRef} className={`hero ${heroReady ? "is-ready" : ""}`}>
+        <div ref={bgLayerRef} className="hero__bg-layer" aria-hidden="true">
+          <div className="hero__rails">
+            <div className="hero__rail" />
+            <div className="hero__rail" />
+            <div className="hero__rail" />
           </div>
-          <div className="meta">
-            <span>Version: v{latestVersion}</span>
-            <span>In Transit: {inTransit}</span>
-            <span>Role: {role}</span>
-          </div>
-
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Grade</th>
-                <th>Qty Base</th>
-                <th>Version</th>
-              </tr>
-            </thead>
-            <tbody>
-              {balances.length === 0 ? (
-                <tr>
-                  <td colSpan={3}>No balance yet — post an OPENING or RECEIPT movement.</td>
-                </tr>
-              ) : (
-                balances.map((b) => (
-                  <tr key={`${b.item_id}:${b.location_id}:${b.grade}`}>
-                    <td>{b.grade}</td>
-                    <td>{formatQty(b.qty_base)}</td>
-                    <td>v{b.balance_version}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-
-          <div className="row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-secondary" onClick={() => void fetchBalances()}>
-              Refresh Balances
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => void handleReconcile()}>
-              Check Reconciliation (T9)
-            </button>
-          </div>
-          {reconcileMsg && (
-            <div className={`banner ${reconcileMsg.kind}`}>{reconcileMsg.text}</div>
-          )}
         </div>
 
-        <div className="card">
-          <h2>Post Stock Movement</h2>
-          <form onSubmit={handlePostMovement}>
-            <div className="row">
-              <div className="field">
-                <label htmlFor="action">Movement Type</label>
-                <select
-                  id="action"
-                  value={action}
-                  onChange={(e) => setAction(e.target.value as MoveAction)}
-                >
-                  <option value="RECEIPT">RECEIPT (+)</option>
-                  <option value="ISSUE">ISSUE (-)</option>
-                  <option value="OPENING">OPENING (+)</option>
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="grade">Grade</label>
-                <select
-                  id="grade"
-                  value={grade}
-                  onChange={(e) => setGrade(e.target.value as StockGrade)}
-                >
-                  <option value="GOOD">GOOD</option>
-                  <option value="SECONDS">SECONDS</option>
-                  <option value="SCRAP">SCRAP</option>
-                </select>
-              </div>
+        <div className="grid-container">
+          <div className="hero__copy">
+            <StaggeredHeadline text="Live ledger inventory for Kovai Build Mart." />
+            <p className="hero__sentence">
+              Every yard receipt, inter-site transfer, and blind count syncs across showroom and
+              yard screens in real time without losing a single unit.
+            </p>
+            <div className="hero__cta-wrap">
+              <ActionButton type="button" onClick={jumpToWorkspace} showArrow>
+                Open Live Workspace
+              </ActionButton>
             </div>
+          </div>
 
-            <div className="field">
-              <label htmlFor="qty">Quantity (base units)</label>
-              <input
-                id="qty"
-                type="number"
-                step="0.001"
-                min="0.001"
-                value={qtyInput}
-                onChange={(e) => setQtyInput(e.target.value)}
-                required
-              />
-            </div>
-
-            <button type="submit" className="btn btn-primary" disabled={posting}>
-              {posting ? "Posting..." : `Post ${action}`}
-            </button>
-          </form>
-
-          {feedback && <div className={`banner ${feedback.kind}`}>{feedback.text}</div>}
+          <div ref={fgLayerRef} className="hero__visual">
+            {mount3D ? (
+              <Suspense fallback={<GlassFanFallback />}>
+                <GlassFanHero />
+              </Suspense>
+            ) : (
+              <GlassFanFallback />
+            )}
+          </div>
         </div>
       </section>
 
-      <section className="grid">
-        <div className="card">
-          <h2>Connection & Scope</h2>
-          <div className="field">
-            <label htmlFor="apiOrigin">API / Socket.io Server URL</label>
-            <input
-              id="apiOrigin"
-              value={apiOrigin}
-              onChange={(e) => setApiOrigin(e.target.value)}
-            />
+      <section id="architecture" ref={pinnedRef} className="pinned-band">
+        <div className="pinned-band__sticky">
+          <div className="grid-container">
+            <div className="pinned-card">
+              <div className="pinned-card__index" role="tablist" aria-label="System guarantees">
+                {PINNED_STEPS.map((step, idx) => (
+                  <button
+                    key={step.code}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === displayPinStep}
+                    className={`pinned-step ${idx === displayPinStep ? "is-active" : ""}`}
+                    onClick={() => setDisplayPinStep(idx)}
+                  >
+                    <span className="pinned-step__dot" aria-hidden="true" />
+                    {step.code}
+                  </button>
+                ))}
+              </div>
+              <div key={currentPin.code} className="pinned-card__body">
+                <p className="pinned-card__metric">{currentPin.metric}</p>
+                <h2 className="pinned-card__title">{currentPin.title}</h2>
+                <p className="pinned-card__desc">{currentPin.desc}</p>
+              </div>
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="role">Viewing Role</label>
-            <select
-              id="role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as RoleOption)}
+        </div>
+      </section>
+
+      <main id="workspace" ref={workspaceRef} className="workspace">
+        <div className="grid-container">
+          <div className="workspace__head">
+            <h2 className="workspace__title">Staging Operations Workspace</h2>
+            <p className="workspace__lead">
+              Open this page in two browser tabs and run live stock movements, PO receiving,
+              two-step transfers, and blind counts against the StockRoom API.
+            </p>
+          </div>
+
+          <div className="workspace__controls">
+            <label className="role-pill" htmlFor="quickRole">
+              <span>Role</span>
+              <select
+                id="quickRole"
+                className="role-pill__select"
+                value={role}
+                onChange={(e) => setRole(e.target.value as RoleOption)}
+              >
+                <option value="YARD_SUPERVISOR">YARD_SUPERVISOR</option>
+                <option value="SHOWROOM_STAFF">SHOWROOM_STAFF (GOOD only)</option>
+                <option value="SHOWROOM_MANAGER">SHOWROOM_MANAGER (GOOD only)</option>
+                <option value="ADMINISTRATOR">ADMINISTRATOR</option>
+              </select>
+            </label>
+            <span className={`live-indicator ${connected ? "is-live" : ""}`}>
+              <span className="live-indicator__dot" aria-hidden="true" />
+              {connected ? "Socket.io Live" : "Disconnected"}
+            </span>
+          </div>
+
+          <div className="tabs-bar" role="tablist" aria-label="Staging walkthrough workflows">
+            {(
+              [
+                ["01", "live", "Live Stock & Sync"],
+                ["02", "po", "PO Receiving"],
+                ["03", "transfer", "Transfers"],
+                ["04", "count", "Blind Counts"],
+              ] as const
+            ).map(([num, key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === key}
+                className={`tab-btn ${activeTab === key ? "is-active" : ""}`}
+                onClick={() => setActiveTab(key)}
+              >
+                <span className="tab-btn__num">{num}</span>
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {activeTab === "live" && (
+            <>
+              <div className="panel-col-left">
+                <div className="panel">
+                  <h3 className="panel__title">Live Stock on Hand (GOOD)</h3>
+                  <div
+                    className={`kpi-value ${flash ? "is-flash" : ""}`}
+                    data-testid="live-good-qty"
+                  >
+                    {goodTotal}
+                  </div>
+                  <div className="meta-row">
+                    <span>Version v{latestVersion}</span>
+                    <span>In Transit {inTransit}</span>
+                    <span>SKU TMT-12MM-FE550</span>
+                  </div>
+
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Grade</th>
+                        <th>Qty Base</th>
+                        <th>Version</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {balances.length === 0 ? (
+                        <tr>
+                          <td colSpan={3}>No balance yet — post an OPENING or RECEIPT movement.</td>
+                        </tr>
+                      ) : (
+                        balances.map((b) => (
+                          <tr key={`${b.item_id}:${b.location_id}:${b.grade}`}>
+                            <td className="mono">{b.grade}</td>
+                            <td className="mono">{formatQty(b.qty_base)}</td>
+                            <td className="mono">v{b.balance_version}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+
+                  <div className="actions-row">
+                    <ActionButton
+                      type="button"
+                      variant="ghost"
+                      state={refreshState}
+                      loadingLabel="Refreshing..."
+                      successLabel="Synced"
+                      onClick={() => void fetchBalances(true)}
+                    >
+                      Refresh Balances
+                    </ActionButton>
+                    <ActionButton
+                      type="button"
+                      variant="ghost"
+                      state={reconcileState}
+                      loadingLabel="Checking..."
+                      successLabel="0 Diffs"
+                      onClick={() => void handleReconcile()}
+                    >
+                      Check Reconciliation (T9)
+                    </ActionButton>
+                  </div>
+
+                  {reconcileMsg && (
+                    <div className="notice" data-kind={reconcileMsg.kind}>
+                      {reconcileMsg.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="panel-col-right">
+                <div className="panel">
+                  <h3 className="panel__title">Post Stock Movement</h3>
+                  <p className="panel__desc">
+                    Posts directly to /api/v1/movements and broadcasts stock.updated across tabs.
+                  </p>
+                  <form onSubmit={handlePostMovement}>
+                    <div className="form-grid">
+                      <div className="field">
+                        <label htmlFor="action">Movement Type</label>
+                        <select
+                          id="action"
+                          value={action}
+                          onChange={(e) => setAction(e.target.value as MoveAction)}
+                        >
+                          <option value="RECEIPT">RECEIPT (+)</option>
+                          <option value="ISSUE">ISSUE (-)</option>
+                          <option value="OPENING">OPENING (+)</option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="grade">Grade</label>
+                        <select
+                          id="grade"
+                          value={grade}
+                          onChange={(e) => setGrade(e.target.value as StockGrade)}
+                        >
+                          <option value="GOOD">GOOD</option>
+                          <option value="SECONDS">SECONDS</option>
+                          <option value="SCRAP">SCRAP</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor="qty">Quantity (base units)</label>
+                      <input
+                        id="qty"
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        value={qtyInput}
+                        onChange={(e) => setQtyInput(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="actions-row">
+                      <ActionButton
+                        type="submit"
+                        state={postState}
+                        loadingLabel="Posting..."
+                        successLabel="Posted"
+                        showArrow
+                      >
+                        Post {action}
+                      </ActionButton>
+                    </div>
+                  </form>
+
+                  {feedback && (
+                    <div className="notice" data-kind={feedback.kind}>
+                      {feedback.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "po" && (
+            <PurchaseOrderPanel scope={scope} onStockChanged={() => void fetchBalances()} />
+          )}
+
+          {activeTab === "transfer" && (
+            <TransferPanel scope={scope} onStockChanged={() => void fetchBalances()} />
+          )}
+
+          {activeTab === "count" && (
+            <BlindCountPanel scope={scope} onStockChanged={() => void fetchBalances()} />
+          )}
+
+          <div className="scope-bar">
+            <button
+              type="button"
+              className="scope-bar__toggle"
+              aria-expanded={scopeOpen}
+              onClick={() => setScopeOpen((prev) => !prev)}
             >
-              <option value="YARD_SUPERVISOR">YARD_SUPERVISOR (sees all grades)</option>
-              <option value="SHOWROOM_STAFF">SHOWROOM_STAFF (GOOD only — T13)</option>
-              <option value="SHOWROOM_MANAGER">SHOWROOM_MANAGER (GOOD only — T13)</option>
-              <option value="ADMINISTRATOR">ADMINISTRATOR (sees all grades)</option>
-            </select>
-          </div>
-          <div className="row">
-            <div className="field">
-              <label htmlFor="companyId">Company ID</label>
-              <input
-                id="companyId"
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="itemId">Item ID</label>
-              <input id="itemId" value={itemId} onChange={(e) => setItemId(e.target.value)} />
-            </div>
-          </div>
-          <div className="row">
-            <div className="field">
-              <label htmlFor="siteId">Site ID</label>
-              <input id="siteId" value={siteId} onChange={(e) => setSiteId(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="locationId">Location ID</label>
-              <input
-                id="locationId"
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-              />
-            </div>
-          </div>
-        </div>
+              <span className="scope-bar__summary">
+                <span className="scope-bar__label">Connection &amp; Scope</span>
+                <span className="scope-bar__meta">{apiOrigin}</span>
+                <span className="scope-bar__meta">Item {itemId.slice(0, 8)}</span>
+              </span>
+              <span className="scope-bar__action">
+                {scopeOpen ? "Hide settings" : "Configure server & IDs"}
+              </span>
+            </button>
 
-        <div className="card">
-          <h2>Real-Time Event Stream</h2>
-          {eventLog.length === 0 ? (
-            <p className="subtitle">Waiting for Socket.io events...</p>
-          ) : (
-            <ul className="log-list">
-              {eventLog.map((line, idx) => (
-                <li key={`${idx}-${line}`} className="log-item">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          )}
+            {scopeOpen && (
+              <div className="scope-bar__body">
+                <div className="field">
+                  <label htmlFor="apiOrigin">API / Socket.io Server URL</label>
+                  <input
+                    id="apiOrigin"
+                    value={apiOrigin}
+                    onChange={(e) => setApiOrigin(e.target.value)}
+                  />
+                </div>
+                <div className="scope-grid">
+                  <div className="field">
+                    <label htmlFor="companyId">Company ID</label>
+                    <input
+                      id="companyId"
+                      value={companyId}
+                      onChange={(e) => setCompanyId(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="itemId">Item ID</label>
+                    <input
+                      id="itemId"
+                      value={itemId}
+                      onChange={(e) => setItemId(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="siteId">Source Site ID</label>
+                    <input
+                      id="siteId"
+                      value={siteId}
+                      onChange={(e) => setSiteId(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="locationId">Source Location ID</label>
+                    <input
+                      id="locationId"
+                      value={locationId}
+                      onChange={(e) => setLocationId(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="destSiteId">Destination Site ID</label>
+                    <input
+                      id="destSiteId"
+                      value={destSiteId}
+                      onChange={(e) => setDestSiteId(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="destLocationId">Destination Location ID</label>
+                    <input
+                      id="destLocationId"
+                      value={destLocationId}
+                      onChange={(e) => setDestLocationId(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="panel-col-full">
+            <div className="panel">
+              <div className="panel__head">
+                <h3 className="panel__title">Real-Time Event Stream</h3>
+                <span className="mono">{eventLog.length} events</span>
+              </div>
+              {eventLog.length === 0 ? (
+                <p className="panel__desc" style={{ marginBottom: 0 }}>
+                  Waiting for Socket.io events...
+                </p>
+              ) : (
+                <ul className="log-list">
+                  {eventLog.map((line, idx) => (
+                    <li key={`${idx}-${line}`} className="log-item">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         </div>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

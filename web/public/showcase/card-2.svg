@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840" viewBox="0 0 1280 840">
+  <rect width="1280" height="840" rx="28" fill="#0d1626"/>
+  <rect x="28" y="28" width="1224" height="784" rx="20" fill="#0b1220" stroke="#1e2a3f" stroke-width="2"/>
+  <circle cx="80" cy="84" r="7" fill="#2563eb"/>
+  <text x="104" y="92" fill="#9aa8bf" font-family="monospace" font-size="22" letter-spacing="2">STOCKROOM / CONCURRENCY STRESS (T3 + T4)</text>
+  <line x1="64" y1="136" x2="1216" y2="136" stroke="#1e2a3f" stroke-width="2"/>
+  <text x="64" y="210" fill="#9aa8bf" font-family="sans-serif" font-size="24">50 simultaneous writes on one SKU with Socket.io active</text>
+  <text x="64" y="330" fill="#f1f5fb" font-family="monospace" font-weight="600" font-size="108">726 ms</text>
+  <rect x="64" y="388" width="360" height="160" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="440" fill="#9aa8bf" font-family="monospace" font-size="20">NEGATIVE STOCK</text>
+  <text x="96" y="508" fill="#f1f5fb" font-family="monospace" font-weight="600" font-size="48">0</text>
+  <rect x="460" y="388" width="360" height="160" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="492" y="440" fill="#9aa8bf" font-family="monospace" font-size="20">LEDGER DIFFS</text>
+  <text x="492" y="508" fill="#f1f5fb" font-family="monospace" font-weight="600" font-size="48">0.000</text>
+  <rect x="856" y="388" width="360" height="160" rx="14" fill="#111b2e" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="888" y="440" fill="#9aa8bf" font-family="monospace" font-size="20">TEST SUITE</text>
+  <text x="888" y="508" fill="#2563eb" font-family="monospace" font-weight="600" font-size="48">17 / 17</text>
+  <rect x="64" y="582" width="1152" height="172" rx="14" fill="#111b2e" stroke="#1e2a3f" stroke-width="1.5"/>
+  <text x="96" y="636" fill="#9aa8bf" font-family="monospace" font-size="20">SERIALIZED ROW LOCKING + RECONCILIATION (T9)</text>
+  <text x="96" y="694" fill="#f1f5fb" font-family="monospace" font-size="28">stock_balances.qty_base == SUM(stock_movements.qty_base)</text>
+</svg>
