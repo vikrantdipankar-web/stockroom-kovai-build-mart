@@ -10,11 +10,11 @@
 
 | # | Deliverable | Status | Owner | What Is Ready / What Is Missing |
 |---|---|---|---|---|
-| 1 | **Source code** | In Progress | Dipankar (all team PRs) | All Week 1–4 features merged on `main` (17/17 tests passing). Missing: polished `README.md`, `TRUNCATE` trigger guard from peer review, and `v1.0.0` release tag (Khushi). |
+| 1 | **Source code** | Ready | Dipankar (all team PRs) | All Week 1–4 features, `README.md`, and `TRUNCATE` ledger guard merged on `main` (17/17 tests passing). Ready for `v1.0.0` release tag (Khushi). |
 | 2 | **Live deployment (Staging)** | In Progress | Dipankar | Backend API + PostgreSQL + Redis/BullMQ + Socket.io live on Render (`001`–`007` applied). Missing: polished frontend UI (`web/`) deployed to staging static site. |
-| 3 | **Final project report** | To Do | Dipankar | Needs `docs/final-report.md` covering architecture, BRD compliance, 17-test verification evidence, and team contributions. |
+| 3 | **Final project report** | Ready | Dipankar | Completed in `docs/final-report.md` covering architecture, BRD compliance, 17-test verification evidence, and team contributions. |
 | 4 | **Demo video (3–5 min)** | Pending UI | Dipankar | Record after staging frontend is live so the full walkthrough + two-tab Socket.io sync is shown end to end. |
-| 5 | **Feedback video (1–2 min)** | To Do | Dipankar | Short reflection on what worked well, key challenges solved, and internship feedback. |
+| 5 | **Feedback video (1–2 min)** | Ready | Dipankar | Recorded and published: https://www.loom.com/share/88474fcce9da454a8d6d77e839780cda |
 
 ---
 
@@ -36,7 +36,7 @@
 
 ## 3. Team Coordination & Sign-Off Checks
 
-- [ ] **Peer code review (Weeks 3–4):** Review a PR from Team No 7 and submit on LogicVeda.
+- [x] **Peer code review (Weeks 3–4):** Reviewed Team No 7 PR #15 on GitHub and submitted summary on LogicVeda.
 - [ ] **Change request reply & `v1.0.0` tag:** Coordinated with **Khushi**.
 - [ ] **Live presentation rehearsal:** Coordinated with **Devesh** (each member explains & can modify their own part).
 - [ ] **Client walkthrough confirmation:** Run full walkthrough on staging with zero blocked steps and get confirmation from client contact / mentor.

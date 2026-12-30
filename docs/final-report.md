@@ -24,7 +24,7 @@ Kovai Build Mart faced recurring audit discrepancies between accounting books an
 |---|---|---|
 | **HTTP API & Validation** | Node.js, TypeScript, Express, Zod | Strict UUID/payload validation, role authorization, company scoping, REST endpoints under `/api/v1`. |
 | **Real-Time Transport** | Socket.io (`api/src/realtime.ts`) | Authenticated WebSocket handshakes, company/item/role room isolation, post-commit `stock.updated` emits, reconnect resync support. |
-| **Database & Integrity** | PostgreSQL 16 (`api/sql/001`–`007`) | Append-only ledger (`stock_movements`), `UPDATE`/`DELETE` immutability triggers, `CHECK (qty_base >= 0)`, `FOR UPDATE` row locks, idempotency unique indexes, monotonic `balance_version`. |
+| **Database & Integrity** | PostgreSQL 16 (`api/sql/001`–`007`) | Append-only ledger (`stock_movements`), `UPDATE`/`DELETE`/`TRUNCATE` immutability triggers, `CHECK (qty_base >= 0)`, `FOR UPDATE` row locks, idempotency unique indexes, monotonic `balance_version`. |
 | **Async Data Import** | Redis 7 + BullMQ | Background ingestion of `KBM_ITEMMASTER_17NOV.xlsx` (6,512 rows) with deterministic row-level outcome reporting and idempotent replay. |
 | **Live Frontend** | React 19, TypeScript, Vite (`web/`) | Real-time Stock Monitor subscribing to `stock.updated` events, cross-tab live updates, role-based `GOOD`-only preview, and one-click ledger reconciliation check. |
 | **Hosting & Migrations** | Render + Docker Compose | Auto-runs pending SQL migrations on startup (`src/migrate.ts`), boots BullMQ worker when `REDIS_URL` is present, serves HTTP + Socket.io on a single port. |
@@ -83,6 +83,5 @@ After a fourth teammate became inactive after Week 1, the three remaining member
 ## 6. Known Limitations & Release 2 Roadmap
 
 - **Authentication:** Release 1.0 uses request/handshake identity headers (`x-company-id`, `x-actor-id`, `x-role`, defaulting missing roles to lowest-privilege `SHOWROOM_STAFF`) to keep staging testing fast; Release 2 will replace header context with signed JWT sessions backed by `staff.active` checks (`D8`, `R4`).
-- **Ledger `TRUNCATE` Guard:** Peer review noted that row-level `BEFORE UPDATE OR DELETE` triggers do not intercept `TRUNCATE`; adding a `BEFORE TRUNCATE` statement trigger is queued as a minor hardening step.
 - **Multi-Instance Socket.io Scaling:** Current deployment runs a single Render instance (`WEB_CONCURRENCY=1`); adding `@socket.io/redis-adapter` will enable horizontal scaling across multiple API instances.
 - **Client Open Points (`OP1`–`OP5`):** Conversion directions, negative opening quantity policy, and weighbridge over-receipt tolerance remain isolated in configuration pending final client sign-off.
