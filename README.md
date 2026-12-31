@@ -2,8 +2,16 @@
 
 StockRoom is an append-only, multi-site inventory ledger and real-time stock tracking system built for **Kovai Build Mart**. It eliminates yard-vs-books stock mismatches using an immutable PostgreSQL ledger, atomic concurrency guards, purchase order receiving, two-step inter-site transfers, blind stock counts with approval limits, and live Socket.io updates.
 
-**Live Staging API (Render):** https://stockroom-api-dipankar.onrender.com  
-**Health Check:** https://stockroom-api-dipankar.onrender.com/api/v1/health
+- **Live Staging API (Render):** https://stockroom-api-dipankar.onrender.com  
+- **Health Check:** https://stockroom-api-dipankar.onrender.com/api/v1/health
+## Live Staging Deployment
+
+- **Frontend (Static Site):** https://stockroom-web-dipankar.onrender.com
+- **Backend API:** https://stockroom-api-dipankar.onrender.com
+- **API Health Check:** https://stockroom-api-dipankar.onrender.com/health
+
+> **Note:** The backend runs on Render's free tier and may take 20–30 seconds to wake up on the first request. Once awake, the workspace status badge switches to **Socket.io Live**.
+
 
 ---
 
